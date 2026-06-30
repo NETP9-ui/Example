@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Periodized Plan Generator</title>
+<style>
+  :root{
+    --ink:#14171A;
+    --panel:#1D2127;
+    --paper:#E9E7DD;
+    --lime:#C9FF3D;
+    --slate:#7A8089;
+    --line:#33383F;
+    --warn:#FF6B4A;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{
+    background:var(--ink);
+    color:var(--paper);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+    min-height:100vh;
+    padding:48px 20px 80px;
+  }
+  .wrap{max-width:680px; margin:0 auto;}
+  .eyebrow{
+    font-family:ui-monospace,"SF Mono",Menlo,monospace;
+    font-size:12px; letter-spacing:.18em; text-transform:uppercase;
+    color:var(--lime); margin-bottom:10px;
+  }
+  h1{
+    font-size:clamp(32px,6vw,48px);
+    font-weight:800;
+    letter-spacing:-0.02em;
+    line-height:1.05;
+    margin-bottom:14px;
+  }
+  .sub{color:var(--slate); font-size:15px; max-width:46ch; line-height:1.5; margin-bottom:40px;}
+
+  form{
+    background:var(--panel);
+    border:1px solid var(--line);
+    padding:28px;
+    display:grid;
+    gap:20px;
+  }
+  label{
+    display:block;
+    font-family:ui-monospace,"SF Mono",Menlo,monospace;
+    font-size:11px; letter-spacing:.1em; text-transform:uppercase;
+    color:var(--slate); margin-bottom:8px;
+  }
+  input,select{
+    width:100%;
+    background:var(--ink);
+    border:1px solid var(--line);
+    color:var(--paper);
+    padding:12px 14px;
+    font-size:15px;
+    font-family:inherit;
+  }
+  input:focus,select:focus{outline:2px solid var(--lime); outline-offset:-1px;}
+  .row2{display:grid; grid-template-columns:1fr 1fr; gap:20px;}
+  button{
+    background:var(--lime);
+    color:var(--ink);
+    border:none;
+    padding:16px;
+    font-weight:800;
+    font-size:14px;
+    letter-spacing:.04em;
+    text-transform:uppercase;
+    cursor:pointer;
+    transition:transform .12s ease;
+  }
+  button:hover{transform:translateY(-1px);}
+  button:active{transform:translateY(0);}
+
+  #plan{margin-top:40px; display:none;}
+  .planhead{
+    display:flex; justify-content:space-between; align-items:baseline;
+    border-bottom:2px solid var(--lime); padding-bottom:12px; margin-bottom:4px;
+  }
+  .planhead h2{font-size:20px; font-weight:800;}
+  .planhead span{font-family:ui-monospace,monospace; font-size:12px; color:var(--slate);}
+
+  .phase{
+    border-bottom:1px solid var(--line);
+    padding:20px 0;
+    display:grid;
+    grid-template-columns:90px 1fr;
+    gap:18px;
+  }
+  .phase .tag{
+    font-family:ui-monospace,monospace;
+    font-size:11px; letter-spacing:.08em; text-transform:uppercase;
+    color:var(--lime);
+    padding-top:2px;
+  }
+  .phase .weeks{color:var(--slate); font-size:11px; display:block; margin-top:4px;}
+  .phase h3{font-size:17px; font-weight:700; margin-bottom:6px;}
+  .phase p{color:#C7C5BA; font-size:14px; line-height:1.5; margin-bottom:10px;}
+  .meter{display:flex; gap:3px; margin-bottom:4px;}
+  .meter span{height:6px; flex:1; background:var(--line);}
+  .meter span.fill{background:var(--lime);}
+  .hrs{font-family:ui-monospace,monospace; font-size:12px; color:var(--slate);}
+
+  .note{
+    margin-top:24px; padding:16px; background:var(--panel); border-left:3px solid var(--warn);
+    font-size:13px; color:var(--slate); line-height:1.5; display:none;
+  }
+  .note.show{display:block;}
+  footer{margin-top:48px; font-size:12px; color:var(--slate); font-family:ui-monospace,monospace;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="eyebrow">aitrainingplan.app — prototype</div>
+  <h1>Turn a goal and a deadline into a weekly training plan.</h1>
+  <p class="sub">No generic "study more." This periodizes your available hours into phases — the same way athletes structure a training block — so effort is loaded where it actually compounds.</p>
+
+  <form id="form">
+    <div>
+      <label for="goal">What are you training toward</label>
+      <input id="goal" type="text" placeholder="e.g. Pass the AWS ML certification" required>
+    </div>
+    <div class="row2">
+      <div>
+        <label for="level">Current level</label>
+        <select id="level">
+          <option value="0">Starting cold</option>
+          <option value="1" selected>Some foundation</option>
+          <option value="2">Solid, need depth</option>
+        </select>
+      </div>
+      <div>
+        <label for="hours">Hours / week available</label>
+        <input id="hours" type="number" min="1" max="60" value="6" required>
+      </div>
+    </div>
+    <div>
+      <label for="weeks">Weeks until deadline</label>
+      <input id="weeks" type="number" min="2" max="52" value="8" required>
+    </div>
+    <button type="submit">Generate plan →</button>
+  </form>
+
+  <div id="plan"></div>
+  <div class="note" id="note"></div>
+
+  <footer>Built as a working prototype — periodization logic, not a generic checklist.</footer>
+</div>
+
+<script>
+const form = document.getElementById('form');
+const planEl = document.getElementById('plan');
+const noteEl = document.getElementById('note');
+
+function splitWeeks(total){
+  // Periodization split, scales with available weeks.
+  // Short blocks (<4wks) skip taper, just foundation -> push.
+  if(total <= 3){
+    return [
+      {tag:'Foundation', frac:0.5},
+      {tag:'Apply', frac:0.5},
+    ];
+  }
+  if(total <= 5){
+    return [
+      {tag:'Foundation', frac:0.35},
+      {tag:'Build', frac:0.45},
+      {tag:'Taper', frac:0.20},
+    ];
+  }
+  return [
+    {tag:'Foundation', frac:0.25},
+    {tag:'Build', frac:0.35},
+    {tag:'Peak', frac:0.25},
+    {tag:'Taper', frac:0.15},
+  ];
+}
+
+const phaseCopy = {
+  Foundation: {
+    desc: (goal)=>`Map the terrain. Identify the 3–4 sub-skills "${goal}" actually decomposes into, and find your weakest one — that's where the rest of the plan should bias toward.`,
+    intensity: 2
+  },
+  Build: {
+    desc: ()=>`Highest volume block. Deliberate practice on the weak sub-skill identified in Foundation, plus spaced repetition on what's already solid so it doesn't decay.`,
+    intensity: 5
+  },
+  Peak: {
+    desc: ()=>`Full-difficulty reps under realistic conditions — timed, closed-book, or whatever mirrors the actual test. This is where competence gets stress-tested, not where new material gets introduced.`,
+    intensity: 4
+  },
+  Apply: {
+    desc: (goal)=>`Skip the slow ramp — go straight to doing real reps of "${goal}" and patch gaps as they surface. With this little runway, theory-first is a trap.`,
+    intensity: 5
+  },
+  Taper: {
+    desc: ()=>`Cut volume, not contact. Light review only — new material this close to the deadline mostly displaces what you've already consolidated.`,
+    intensity: 1
+  }
+};
+
+function buildPlan(goal, level, hours, weeks){
+  const levelAdj = [1.15, 1.0, 0.85][level]; // beginners get more hours-equivalent weight on foundation
+  const split = splitWeeks(weeks);
+  let weekCursor = 1;
+  let html = `<div class="planhead"><h2>${weeks}-week plan</h2><span>${hours} hrs/wk · ${hours*weeks} hrs total</span></div>`;
+
+  split.forEach((p,i)=>{
+    let wks = Math.max(1, Math.round(p.frac * weeks));
+    // fix rounding drift on the last phase
+    if(i === split.length-1){
+      const used = split.slice(0,-1).reduce((s,x)=>s + Math.max(1,Math.round(x.frac*weeks)),0);
+      wks = Math.max(1, weeks - used);
+    }
+    const startWk = weekCursor;
+    const endWk = weekCursor + wks - 1;
+    weekCursor += wks;
+    const copy = phaseCopy[p.tag];
+    let intensity = copy.intensity;
+    if(p.tag === 'Foundation') intensity = Math.min(5, Math.round(intensity * levelAdj));
+    const weeklyHrs = Math.round(hours * (intensity/5) * 10)/10;
+
+    html += `
+    <div class="phase">
+      <div class="tag">${p.tag}<span class="weeks">wk ${startWk}${endWk>startWk?'–'+endWk:''}</span></div>
+      <div>
+        <h3>${copy.desc(goal)}</h3>
+        <div class="meter">${Array.from({length:5}).map((_,j)=>`<span class="${j<intensity?'fill':''}"></span>`).join('')}</div>
+        <span class="hrs">~${weeklyHrs} hrs/wk this phase</span>
+      </div>
+    </div>`;
+  });
+
+  return html;
+}
+
+form.addEventListener('submit', (e)=>{
+  e.preventDefault();
+  const goal = document.getElementById('goal').value.trim() || 'your goal';
+  const level = parseInt(document.getElementById('level').value, 10);
+  const hours = parseFloat(document.getElementById('hours').value);
+  const weeks = parseInt(document.getElementById('weeks').value, 10);
+
+  planEl.innerHTML = buildPlan(goal, level, hours, weeks);
+  planEl.style.display = 'block';
+
+  if(hours * weeks < 15){
+    noteEl.textContent = `Heads up: ${hours*weeks} total hours is tight for most goals worth planning around. Either extend the deadline or treat this as a triage plan, not a mastery plan.`;
+    noteEl.classList.add('show');
+  } else {
+    noteEl.classList.remove('show');
+  }
+
+  planEl.scrollIntoView({behavior:'smooth', block:'start'});
+});
+</script>
+</body>
+</html>
